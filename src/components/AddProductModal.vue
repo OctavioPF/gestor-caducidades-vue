@@ -1,9 +1,13 @@
 <script setup>
+const props = defineProps({
+  product: Object // opcional
+})
+import { computed } from 'vue'
 import { ref } from 'vue'
 import { useProductStore } from '../stores/productStore'
 const store = useProductStore()
-const emit = defineEmits(['close'])
-
+const emit = defineEmits(['close', 'save', 'update'])
+const name = ref('')
 const barcode = ref('')
 const category = ref('')
 const expirationDate = ref('')
@@ -25,22 +29,41 @@ const save = () => {
 
   store.addProduct({
     id: Date.now(),
+    name: name.value,
     barcode: barcode.value,
     category: category.value,
     expirationDate: expirationDate.value,
     quantity: quantity.value
   })
 
+  if (isEdit.value) {
+    emit('update', productData) // ✏️ editar
+  } else {
+    emit('save', productData) // ➕ nuevo
+  }
+
   emit('close')
+
 }
+
+ const productData = {
+    id: props.product?.id || Date.now(),
+    name: name.value,
+    barcode: barcode.value,
+    category: category.value,
+    expirationDate: expirationDate.value,
+    quantity: quantity.value
+  }
+
+const isEdit = computed(() => !!props.product)
 </script>
 
 <template>
+  
   <div class="overlay" @click.self="emit('close')">
     
     <div class="modal">
-      <h2>Agregar Producto</h2>
-      <label>Nombre producto</label>
+<h2>{{ isEdit ? 'Editar Producto' : 'Agregar Producto' }}</h2>      <label>Nombre producto</label>
 <input v-model="name" placeholder="Ej: leche 1L..." />
 
       <!-- Código de barras -->

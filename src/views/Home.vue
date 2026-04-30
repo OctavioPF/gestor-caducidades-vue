@@ -1,18 +1,118 @@
 <script setup>
 import { ref } from 'vue'
 import { useProductStore } from '../stores/productStore'
-
-const stats = ref([
-  { title: 'Total', value: 0, color: 'gray', icon: '📦' },
-  { title: 'Vencidos', value: 0, color: 'red', icon: '⚠️' },
-  { title: 'Críticos', value: 1, color: 'orange', icon: '🔥' },
-  { title: 'Próximos', value: 0, color: 'yellow', icon: '⏳' },
-  { title: 'Vigentes', value: 0, color: 'green', icon: '✅' }
-])
-
 import AddProductModal from '../components/AddProductModal.vue'
+import ProductActionsModal from '../components/ProductActionsModal.vue'
+import { computed } from 'vue'
+const props = defineProps({
+  product: Object
+})
+const selectedProduct = ref(null)
+const showActions = ref(false)
+const openAdd = () => {
+  editingProduct.value = null
+  showModal.value = true
+}
+
+const search = ref('')
 const store = useProductStore()
-const showModal = ref(true)
+const showModal = ref(false)
+const editingProduct = ref(null)
+
+const stats = computed(() => [
+  {
+    title: 'Total',
+    value: store.products.length,
+    color: 'gray',
+    icon: '📦',
+    filter: 'all'
+  },
+  {
+    title: 'Vencidos',
+    value: store.products.filter(p => getStatus(p.expirationDate) === 'expired').length,
+    color: 'red',
+    icon: '⚠️',
+    filter: 'expired'
+  },
+  {
+    title: 'Críticos',
+    value: store.products.filter(p => getStatus(p.expirationDate) === 'critical').length,
+    color: 'orange',
+    icon: '🔥',
+    filter: 'critical'
+  },
+  {
+    title: 'Próximos',
+    value: store.products.filter(p => getStatus(p.expirationDate) === 'near').length,
+    color: 'yellow',
+    icon: '⏳',
+    filter: 'near'
+  },
+  {
+    title: 'Vigentes',
+    value: store.products.filter(p => getStatus(p.expirationDate) === 'valid').length,
+    color: 'green',
+    icon: '✅',
+    filter: 'valid'
+  }
+])
+const filter = ref('all') 
+// all | expired | critical | near | valid
+const getStatus = (date) => {
+  const today = new Date()
+  const exp = new Date(date)
+
+  const diff = (exp - today) / (1000 * 60 * 60 * 24)
+
+  if (diff < 0) return 'expired'
+  if (diff <= 3) return 'critical'
+  if (diff <= 7) return 'near'
+  return 'valid'
+}
+const filteredProducts = computed(() => {
+  return store.products.filter(product => {
+
+    const text = search.value.toLowerCase()
+
+    const matchSearch =
+      (product.name || '').toLowerCase().includes(text) ||
+      (product.barcode || '').toLowerCase().includes(text) ||
+      (product.category || '').toLowerCase().includes(text)
+
+    const matchFilter =
+      filter.value === 'all' ||
+      getStatus(product.expirationDate) === filter.value
+
+    return matchSearch && matchFilter
+  })
+})
+const openActions = (product) => {
+  selectedProduct.value = product
+  showActions.value = true
+}
+const handleDelete = (product) => {
+  if (confirm('¿Eliminar producto?')) {
+    store.deleteProduct(product.id)
+    showActions.value = false
+  }
+}
+
+const handleEdit = (product) => {
+  editingProduct.value = product
+  showModal.value = true
+}
+const updateProduct = (updatedProduct) => {
+  const index = store.products.findIndex(p => p.id === updatedProduct.id)
+
+  if (index !== -1) {
+    store.products[index] = updatedProduct
+
+    localStorage.setItem(
+      'products',
+      JSON.stringify(store.products)
+    )
+  }
+}
 </script>
 
 <template>
@@ -25,7 +125,8 @@ const showModal = ref(true)
         <p>Gestión de productos de abarrotería</p>
       </div>
 
-      <<button class="btn-primary" @click="showModal = true">
+      <!-- ✅ BOTÓN CORREGIDO -->
+      <button class="btn-primary" @click="openAdd">
   + Agregar Producto
 </button>
     </header>
@@ -37,6 +138,7 @@ const showModal = ref(true)
         :key="stat.title"
         class="card"
         :class="stat.color"
+        @click="filter = stat.filter"
       >
         <span class="icon">{{ stat.icon }}</span>
         <h2>{{ stat.value }}</h2>
@@ -46,40 +148,51 @@ const showModal = ref(true)
 
     <!-- BUSCADOR -->
     <section class="search">
-      <input placeholder="Buscar producto o código de barras..." />
+      <input 
+  v-model="search"
+  placeholder="Buscar producto o código de barras..." 
+/>
     </section>
 
-    <!-- EMPTY STATE -->
-    <section class="empty">
+    <!-- LISTA / EMPTY -->
+    <div v-if="store.products.length === 0" class="empty">
       <div class="empty-box">
         <div class="box-icon">📦</div>
         <h3>No hay productos</h3>
         <p>Agrega tu primer producto para comenzar</p>
       </div>
-    </section>
+    </div>
+
+    <div v-else class="product-list">
+      <div 
+v-for="product in filteredProducts"
+        :key="product.id" 
+        class="product-card"
+        @click="openActions(product)"
+      >
+        <h3>{{ product.name }}</h3>
+        <p>{{ product.category }}</p>
+        <p>Caduca: {{ product.expirationDate }}</p>
+      </div>
+    </div>
 
   </div>
-  <AddProductModal 
-  v-if="showModal" 
-  @close="showModal = false" 
+
+  <!-- ✅ MODAL (ESTO TE FALTABA) -->
+<AddProductModal 
+  v-if="showModal"
+  :product="editingProduct"
+  @close="showModal = false"
+  @save="store.addProduct"
+  @update="updateProduct"
 />
-
-<div v-if="store.products.length === 0" class="empty">
-  <p>No hay productos</p>
-</div>
-
-<div v-else class="product-list">
-  <div 
-    v-for="product in store.products" 
-    :key="product.id" 
-    class="product-card"
-  >
-    <h3>{{ product.category }}</h3>
-    <p>Código: {{ product.barcode || 'N/A' }}</p>
-    <p>Caduca: {{ product.expirationDate }}</p>
-    <p>Cantidad: {{ product.quantity }}</p>
-  </div>
-</div>
+  <ProductActionsModal 
+  v-if="showActions"
+  :product="selectedProduct"
+  @close="showActions = false"
+  @delete="handleDelete"
+  @edit="handleEdit"
+/>
 </template>
 
 <style scoped>
@@ -210,6 +323,92 @@ const showModal = ref(true)
 .modal-leave-to {
   opacity: 0;
   transform: scale(0.8);
+}
+/* GRID DE PRODUCTOS */
+.product-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+  margin-top: 20px;
+}
+
+/* CARD */
+.product-card {
+  background: white;
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 5px 15px rgba(0,0,0,0.08);
+  transition: all 0.3s ease;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  animation: fadeUp 0.4s ease;
+}
+
+/* HOVER */
+.product-card:hover {
+  transform: translateY(-6px) scale(1.02);
+  box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+}
+
+/* TEXTO */
+.product-card h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #333;
+}
+
+.product-card p {
+  margin: 5px 0;
+  font-size: 14px;
+  color: #666;
+}
+
+/* BADGE DE CATEGORÍA */
+.product-card::after {
+  content: attr(data-category);
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: #eee;
+  color: #333;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+
+/* COLORES POR ESTADO */
+
+/* 🔴 Vencido */
+.product-card.expired {
+  border-left: 6px solid #ff4d4d;
+}
+
+/* 🟠 Crítico */
+.product-card.critical {
+  border-left: 6px solid #ff9800;
+}
+
+/* 🟡 Próximo */
+.product-card.near {
+  border-left: 6px solid #ffc107;
+}
+
+/* 🟢 Vigente */
+.product-card.valid {
+  border-left: 6px solid #04b500;
+}
+
+/* ANIMACIÓN */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(15px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 </style>
 
